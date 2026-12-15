@@ -12,6 +12,7 @@ prints and every following job hangs.
 | Stays in "job active" (LED `0x57`) after `SetJobInfo2` flag 6 or 3, then ignores `GoOffline` and never resets its page counters for the next job | Job is closed with flag 4, which returns it to idle (LED `0x56`) |
 | `PAPER_DELIVERY` status bit stays set after the first sheet | Job end waits for `Printed == last page` (120 s limit) instead of that bit |
 | Does not reliably raise the "extended status changed" bit, so a multi-page job printed page 1 and then waited forever on stale page counters | LBP2900/LBP3000 always fetch the full extended status |
+| Image is shifted down the page when the next page's data is sent while the current sheet is still in the engine (seen on multi-page jobs with dense pages) | Page epilogue waits for `Shipped` instead of `Printing` before returning; about 8 s per page |
 | Page counters are not always reset by `GoOnline` | Host page number is biased by the printer's `Start` counter read at job begin |
 
 The job epilogue now follows the Canon Linux driver order:

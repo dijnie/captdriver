@@ -714,7 +714,11 @@ static bool lbp2900_page_epilogue(struct printer_state_s *state, const struct pa
 		 * can be announced immediately (protocol §2.13, §2.18a, §4).
 		 * Waiting for page_out (Shipped) == page_decoding (Start) instead adds
 		 * unnecessary latency equal to the physical paper-delivery time per page. */
-		if (status->page_printing >= pipage)
+		/* local patch: on this LBP2900, sending the next page's data while
+		 * the current sheet is still in the engine shifts the image down the
+		 * page.  Wait until the sheet has been shipped (as the original
+		 * captdriver did) before returning; costs a few seconds per page. */
+		if (status->page_out >= pipage)
 			return true;
 
 		/*
