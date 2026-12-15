@@ -286,7 +286,7 @@ static void lbp3000_job_prologue(struct printer_state_s *state)
 
 	job = capt_reserve_unit(state);
 
-	capt_sendrecv(CAPT_SET_POWER_DOWN, lbp6000_job_init, ARRAY_SIZE(lbp6000_job_init), NULL, 0);
+	/* local patch: this LBP2900 never replies to 0xE0BA (not part of the LBP2900/3000 protocol); skip it */
 	status = lbp2900_get_status(state->ops);
 	if (FLAG(status, CAPT_FL_NOTREADY)) {
 		for (int i = 0; i < 50; i++) {
@@ -328,7 +328,12 @@ static void lbp3000_job_prologue(struct printer_state_s *state)
 
 	lbp2900_wait_ready(state->ops);
 	/* GetExtendedStatus: confirm Start=0,Printing=0,Shipped=0,Printed=0 (protocol §2) */
-	capt_get_xstatus_only();
+	status = capt_get_xstatus_only();
+	/* local patch: this LBP2900 does NOT reset its page counters on GoOnline;
+	 * they keep counting since power-on.  Bias the host page number by the
+	 * printer's current Start counter (unsigned wrap: pipage = ipage + Start). */
+	state->printer_page_offset = 0u - (unsigned) status->page_decoding;
+	fprintf(stderr, "DEBUG: CAPT: printer Start counter at job begin = %u\n", (unsigned) status->page_decoding);
 	/* GetBasicStatus: final check after GoOnline (protocol §2) */
 	lbp2900_get_status(state->ops);
 }
@@ -779,42 +784,37 @@ static bool lbp2900_page_epilogue(struct printer_state_s *state, const struct pa
 
 static void lbp2900_job_epilogue(struct printer_state_s *state)
 {
+	/* local patch: canonical Canon Linux job termination (protocol doc 3.1.2).
+	 * This LBP2900 stays online with PAPER_DELIVERY set and refuses the next
+	 * job unless the job is closed with ClearError / DiscardData / GoOffline
+	 * / ReleaseUnit after the last page has been fully printed. */
 	uint8_t jbuf[2] = { LO(job), HI(job) };
+	const struct capt_status_s *s;
+	uint16_t last = (uint16_t) (state->ipage - state->printer_page_offset);
+	time_t deadline = time(NULL) + 120;
 
-	/* SetJobInfo2(flag=3): send immediately after last page's IC_BLACK_END.
-	 * Spec §9, §11, §14 Rule 14: do NOT wait for Printed==totalPages first.
-	 * GetExtendedStatus first to confirm final state, then send flag=3. */
-	capt_get_xstatus_only();
-	send_job_start(CAPT_JOBFLAG_END);
-
-	capt_sendrecv(CAPT_RELEASE_UNIT, jbuf, 2, NULL, 0);
-
-	/* Wait for RCF_PAPER_DELIVERY (Aux byte 9 bit 0x04) to clear before
-	 * issuing the teardown sequence.  The last sheet is still being
-	 * physically delivered while this bit is set; sending ClearError /
-	 * DiscardData / GoOffline / ReleaseUnit before it clears aborts the
-	 * delivery prematurely.  Poll GetExtendedStatus (with GetInputStatus
-	 * interleaved as the Windows driver does) until the bit is gone. */
-	{
-		const struct capt_status_s *s;
-		while (1) {
-			capt_sendrecv(CAPT_GET_INPUT_STATUS, NULL, 0, NULL, 0);
-			s = capt_get_xstatus_only();
-			if (!(s->aux & CAPT_AUX_PAPER_DELIVERY))
-				break;
-			usleep(100000);
+	while (1) {
+		capt_sendrecv(CAPT_GET_INPUT_STATUS, NULL, 0, NULL, 0);
+		s = capt_get_xstatus_only();
+		if (s->page_completed == last)
+			break;
+		if (time(NULL) >= deadline) {
+			fprintf(stderr, "DEBUG: CAPT: Printed=%u never reached %u, closing job anyway\n",
+				(unsigned) s->page_completed, (unsigned) last);
+			break;
 		}
+		usleep(200000);
 	}
-	return;
 
-	/* Linux epilogue: ClearError → DiscardData → GetExtendedStatus
-	 * → GoOffline(JobID) → ReleaseUnit (protocol §3.1.1 Linux order) */
+	/* flag 4 is what returns this LBP2900 to idle (LED 0x56); 6 and 3 leave it in "job active" */
+	send_job_start(CAPT_JOBFLAG_ABORT);
 	capt_get_xstatus_only();
 	capt_sendrecv(CAPT_CLEAR_ERROR, NULL, 0, NULL, 0);
 	capt_sendrecv(CAPT_DISCARD_DATA, NULL, 0, NULL, 0);
 	capt_get_xstatus_only();
 	capt_sendrecv(CAPT_GO_OFFLINE, jbuf, 2, NULL, 0);
 	capt_sendrecv(CAPT_RELEASE_UNIT, jbuf, 2, NULL, 0);
+	capt_get_xstatus_only();
 }
 
 static void lbp2900_page_setup(struct printer_state_s *state,

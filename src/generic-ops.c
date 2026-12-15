@@ -72,14 +72,14 @@ void ops_send_band_hiscoa(struct printer_state_s *state, const void *data, size_
 				/* Streaming mode: fire StartPrint(N) only after Start==N is confirmed.
 				 * GetExtendedStatus is required — GetBasicStatus does NOT update
 				 * page_decoding (Start counter). Spec §4.4: Start==N exact match. */
-				uint8_t spbuf[2] = { LO(state->ipage), HI(state->ipage) };
-				for (int w = 0; w < 20 && status->page_decoding != state->ipage; w++) {
+				uint8_t spbuf[2] = { LO((state->ipage - state->printer_page_offset)), HI((state->ipage - state->printer_page_offset)) };
+				for (int w = 0; w < 20 && status->page_decoding != (state->ipage - state->printer_page_offset); w++) {
 					status = capt_get_xstatus_only();
 					usleep(50000);
 				}
-				if (status->page_decoding == state->ipage) {
+				if (status->page_decoding == (state->ipage - state->printer_page_offset)) {
 					fprintf(stderr, "DEBUG: CAPT: streaming mode: BufLevel=0, sending StartPrint(%u)\n",
-						state->ipage);
+						(state->ipage - state->printer_page_offset));
 					capt_sendrecv(CAPT_START_PRINT, spbuf, 2, NULL, 0);
 					state->startprint_sent = true;
 				}
@@ -145,19 +145,19 @@ void ops_send_band_hiscoa(struct printer_state_s *state, const void *data, size_
 	if (buflevel_slots == 0 && !state->startprint_sent) {
 		/* Poll GetExtendedStatus to confirm Start==N before sending StartPrint.
 		 * Spec §4.4: StartPrint requires Start==N exact match. */
-		uint8_t spbuf[2] = { LO(state->ipage), HI(state->ipage) };
-		for (int w = 0; w < 20 && status->page_decoding != state->ipage; w++) {
+		uint8_t spbuf[2] = { LO((state->ipage - state->printer_page_offset)), HI((state->ipage - state->printer_page_offset)) };
+		for (int w = 0; w < 20 && status->page_decoding != (state->ipage - state->printer_page_offset); w++) {
 			status = capt_get_xstatus_only();
 			usleep(50000);
 		}
-		if (status->page_decoding == state->ipage) {
+		if (status->page_decoding == (state->ipage - state->printer_page_offset)) {
 			fprintf(stderr, "DEBUG: CAPT: streaming mode (post-loop): BufLevel=0, sending StartPrint(%u)\n",
-				state->ipage);
+				(state->ipage - state->printer_page_offset));
 			capt_sendrecv(CAPT_START_PRINT, spbuf, 2, NULL, 0);
 			state->startprint_sent = true;
 		} else {
 			fprintf(stderr, "WARNING: CAPT: BufLevel=0 after all chunks sent, but Start=%u != page=%u, cannot send StartPrint\n",
-				status->page_decoding, state->ipage);
+				status->page_decoding, (state->ipage - state->printer_page_offset));
 		}
 	}
 
