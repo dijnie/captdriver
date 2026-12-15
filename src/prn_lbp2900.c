@@ -914,7 +914,9 @@ static struct lbp2900_ops_s lbp2900_ops = {
 		.gpio_blink = lbp2900_gpio_blink,
 		.gpio_blink_size = ARRAY_SIZE(lbp2900_gpio_blink)
 	},
-	.get_status = capt_get_xstatus,
+	/* this LBP2900 does not reliably raise the "extended status changed" bit,
+	 * so always fetch the full status instead of trusting it */
+	.get_status = capt_get_xstatus_only,
 	.wait_ready = capt_wait_ready,
 };
 register_printer("LBP2900", lbp2900_ops.ops, WORKS);
@@ -935,7 +937,9 @@ static struct lbp2900_ops_s lbp3000_ops = {
 		.gpio_blink = lbp2900_gpio_blink,
 		.gpio_blink_size = ARRAY_SIZE(lbp2900_gpio_blink)
 	},
-	.get_status = capt_get_xstatus,
+	/* this LBP2900 does not reliably raise the "extended status changed" bit,
+	 * so always fetch the full status instead of trusting it */
+	.get_status = capt_get_xstatus_only,
 	.wait_ready = capt_wait_ready,
 };
 register_printer("LBP3000", lbp3000_ops.ops, EXPERIMENTAL);
